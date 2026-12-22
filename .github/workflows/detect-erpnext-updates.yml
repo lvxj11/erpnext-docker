@@ -1,0 +1,54 @@
+name: Detect ERPNext Version Updates
+
+on:
+  # 定期检查官方仓库的新版本（每天执行一次）
+  schedule:
+    - cron: '0 22 * * *'  # 每天 UTC 22:00 执行，对应中国早上6点
+  # 保留手动执行能力
+  workflow_dispatch:
+
+jobs:
+  detect-updates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cache version information
+        uses: actions/cache@v5
+        with:
+          path: .version_cache_*
+          key: erpnext-version-cache-${{ github.run_id }}
+          restore-keys: |
+            erpnext-version-cache-
+
+      - name: Check for version updates
+        run: |
+          # 获取所有发行版列表（只执行一次）
+          curl -sS -f -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/frappe/erpnext/releases > releases.json
+          
+          # 定义需要监控的版本
+          VERSIONS=("15 build_erpnext_v15" "16 build_erpnext_v16")
+          
+          for version_info in "${VERSIONS[@]}"; do
+            IFS=' ' read -r VERSION EVENT_TYPE <<< "$version_info"
+            
+            # 从文件中读取数据进行 jq 解析，避免变量传递问题
+            LATEST_RELEASE=$(jq -r --arg version "$VERSION" '.[] | select(.tag_name | test("^v?" + $version + "\\.")) | .tag_name' releases.json | sort -V -r | head -1)
+            
+            # 读取缓存的版本号
+            CACHED_VERSION=$(cat .version_cache_$VERSION 2>/dev/null || echo "")
+            
+            # 比较版本
+            if [ "$LATEST_RELEASE" != "$CACHED_VERSION" ] && [ -n "$LATEST_RELEASE" ]; then
+              echo "发现新版本: $LATEST_RELEASE (旧版本: $CACHED_VERSION)"
+              
+              # 触发构建工作流
+              curl -X POST "https://api.github.com/repos/${{ github.repository }}/dispatches" \
+                -H "Accept: application/vnd.github.v3+json" \
+                -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+                -d "{\"event_type\": \"$EVENT_TYPE\", \"client_payload\": {\"version\": \"$LATEST_RELEASE\"}}"
+              
+              # 更新缓存
+              echo "$LATEST_RELEASE" > .version_cache_$VERSION
+            else
+              echo "版本未更新: $LATEST_RELEASE"
+            fi
+          done
