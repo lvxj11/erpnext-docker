@@ -23,10 +23,6 @@ jobs:
     - name: Get version and prepare build args
       id: get_version
       run: |
-        # 生成 APPS_JSON_BASE64
-        APPS_JSON_BASE64=$(base64 -w 0 ./erpnext15/aiofile/apps.json)
-        echo "APPS_JSON_BASE64=$APPS_JSON_BASE64" >> $GITHUB_OUTPUT
-        
         # 如果是repository_dispatch事件触发，使用事件payload中的版本号
         if [ "${{ github.event_name }}" == "repository_dispatch" ]; then
           VERSION="${{ github.event.client_payload.version }}"
@@ -46,6 +42,14 @@ jobs:
             echo "获取到的最新v15版本: $LATEST_V15_RELEASE"
           fi
         fi
+        VERSION=$(grep '^VERSION=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)
+        if [ -n "$VERSION" ] && [ "$VERSION" != "unknown" ]; then
+          # 将 erpnext 应用锁定到本次发布的版本 tag
+          APPS_JSON_BASE64=$(jq --arg v "$VERSION" 'map(if (.url | test("/erpnext$")) then .branch = $v else . end)' ./erpnext15/aiofile/apps.json | base64 -w 0)
+        else
+          APPS_JSON_BASE64=$(base64 -w 0 ./erpnext15/aiofile/apps.json)
+        fi
+        echo "APPS_JSON_BASE64=$APPS_JSON_BASE64" >> $GITHUB_OUTPUT
 
     - name: Build and push to Docker Hub
       if: steps.get_version.outputs.IS_V15 == 'true'
@@ -59,4 +63,5 @@ jobs:
           lvxj11/erpnext:v15
         build-args: |
           APPS_JSON_BASE64=${{ steps.get_version.outputs.APPS_JSON_BASE64 }}
+          VERSION=${{ steps.get_version.outputs.VERSION }}
         target: erpnext_aio
