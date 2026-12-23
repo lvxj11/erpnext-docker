@@ -1,16 +1,19 @@
 ARG PYTHON_VERSION=3.11
 ARG DEBIAN_BASE=bookworm
 ARG VERSION=unknown
+ARG TZ=Asia/Shanghai
 FROM python:${PYTHON_VERSION}-slim-${DEBIAN_BASE} AS base
 
+ARG TZ=Asia/Shanghai
 ARG WKHTMLTOPDF_VERSION=0.12.6.1-3
 ARG WKHTMLTOPDF_DISTRO=bookworm
 ARG NODE_VERSION=20
+ENV TZ=${TZ}
 ENV NVM_DIR=/home/frappe/.nvm
 ENV PATH=${NVM_DIR}/current/bin:${PATH}
 
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --no-install-recommends -y \
     sudo \
     curl \
     git \
@@ -23,13 +26,11 @@ RUN apt-get update \
     libharfbuzz0b \
     libpangoft2-1.0-0 \
     libpangocairo-1.0-0 \
-    # For backups
-    restic \
-    gpg \
+    # Timezone
+    tzdata \
     # MariaDB
     mariadb-client \
     less \
-    libpq5 \
     # For healthcheck
     wait-for-it \
     jq \
@@ -39,6 +40,8 @@ RUN apt-get update \
     redis-server \
     mariadb-server \
     supervisor \
+    && ln -snf /usr/share/zoneinfo/${TZ} /etc/localtime \
+    && echo "${TZ}" > /etc/timezone \
     # 新建用户组/用户，并赋予sudo权限
     && groupadd -g 1000 frappe \
     && useradd --no-log-init -r -m -s /bin/bash -u 1000 -g 1000 -G sudo frappe \
@@ -74,8 +77,7 @@ RUN apt-get update \
 
 COPY aiofile /aiofile
 
-RUN mkdir -p /var/run/log \
-    && mkdir -p /run/mysqld \
+RUN mkdir -p /run/mysqld \
     && chown -R mysql:mysql /run/mysqld \
     && ln -fs /aiofile/mariadb.cnf /etc/mysql/mariadb.conf.d/99-frappe.cnf \
     && ln -fs /aiofile/sv-mariadb.conf /etc/supervisor/conf.d/mariadb.conf \
@@ -98,8 +100,6 @@ RUN apt-get update \
     libjpeg-dev \
     libgif-dev \
     librsvg2-dev \
-    # For psycopg2
-    libpq-dev \
     # Other
     libffi-dev \
     liblcms2-dev \
@@ -109,10 +109,8 @@ RUN apt-get update \
     libtiff5-dev \
     libwebp-dev \
     pkg-config \
-    redis-tools \
     rlwrap \
     tk8.6-dev \
-    cron \
     # For pandas
     gcc \
     build-essential \
@@ -191,7 +189,8 @@ RUN export APP_INSTALL_ARGS="" \
 
 FROM base AS erpnext_aio
 
-ARG VERSION
+ARG VERSION=unknown
+ENV ERPNEXT_IMAGE_VERSION=${VERSION}
 LABEL org.opencontainers.image.version="${VERSION}"
 
 USER root
@@ -201,23 +200,28 @@ RUN ln -fs /aiofile/sv-frappe.conf /etc/supervisor/conf.d/frappe.conf \
 
 COPY --from=builder --chown=mysql:mysql /var/lib/mysql /var/lib/mysql
 COPY --from=builder --chown=frappe:frappe /home/frappe/frappe-bench /home/frappe/frappe-bench
+RUN mkdir -p /home/frappe/frappe-bench/backups \
+    && chown frappe:frappe /home/frappe/frappe-bench/backups \
+    && printf '%s\n' "${VERSION}" > /home/frappe/frappe-bench/sites/.image_version \
+    && chown frappe:frappe /home/frappe/frappe-bench/sites/.image_version
 
 WORKDIR /home/frappe/frappe-bench
 
 VOLUME [ \
     "/home/frappe/frappe-bench/sites", \
     "/var/lib/mysql", \
-    "/home/frappe/frappe-bench/logs" \
+    "/home/frappe/frappe-bench/logs", \
+    "/home/frappe/frappe-bench/backups" \
     ]
 
 EXPOSE 80
 
 STOPSIGNAL SIGTERM
 
-HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
-    CMD curl -fsS -o /dev/null http://127.0.0.1/ && mariadb-admin --protocol=tcp -h127.0.0.1 -uroot -pPass1234 ping >/dev/null || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=300s --retries=3 \
+    CMD /bin/bash /aiofile/healthcheck.sh
 
-CMD ["/usr/bin/supervisord", "-n", "-c", "/etc/supervisor/supervisord.conf"]
+CMD ["/bin/bash", "/aiofile/entrypoint.sh"]
 
 FROM erpnext_aio AS test
 
@@ -231,4 +235,5 @@ RUN /usr/bin/supervisord -c /etc/supervisor/supervisord.conf \
     && su -s /bin/bash frappe -c "cd /home/frappe/frappe-bench && bench version" \
     && for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1/ && break; sleep 2; done \
     && curl -fsS -o /dev/null http://127.0.0.1/ \
-    && mariadb-admin --protocol=tcp -h127.0.0.1 -uroot -pPass1234 ping
+    && for i in $(seq 1 30); do /bin/bash /aiofile/healthcheck.sh && break; sleep 2; done \
+    && /bin/bash /aiofile/healthcheck.sh

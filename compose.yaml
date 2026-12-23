@@ -1,0 +1,63 @@
+services:
+  erpnext:
+    image: lvxj11/erpnext:${ERPNEXT_TAG:-v16}
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      MIGRATION_BACKUP_KEEP: ${MIGRATION_BACKUP_KEEP:-5}
+    volumes:
+      - erpnext_db:/var/lib/mysql
+      - erpnext_sites:/home/frappe/frappe-bench/sites
+      - erpnext_logs:/home/frappe/frappe-bench/logs
+      - erpnext_backups:/home/frappe/frappe-bench/backups
+    expose:
+      - "80"
+    stop_grace_period: 180s
+    healthcheck:
+      test: ["CMD", "/bin/bash", "/aiofile/healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 300s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "${ERPNEXT_CPUS:-4}"
+          memory: "${ERPNEXT_MEMORY:-4g}"
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+    networks:
+      - erpnext
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      ERPNEXT_DOMAIN: ${ERPNEXT_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      erpnext:
+        condition: service_healthy
+    networks:
+      - erpnext
+
+volumes:
+  erpnext_db:
+  erpnext_sites:
+  erpnext_logs:
+  erpnext_backups:
+  caddy_data:
+  caddy_config:
+
+networks:
+  erpnext:
