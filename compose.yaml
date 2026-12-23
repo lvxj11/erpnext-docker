@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     environment:
       TZ: Asia/Shanghai
-      MIGRATION_BACKUP_KEEP: ${MIGRATION_BACKUP_KEEP:-5}
+      MIGRATION_BACKUP_KEEP: ${MIGRATION_BACKUP_KEEP:-2}
     volumes:
       - erpnext_db:/var/lib/mysql
       - erpnext_sites:/home/frappe/frappe-bench/sites

@@ -6,10 +6,10 @@ SITE_NAME=site1.local
 VERSION_FILE="${BENCH_DIR}/sites/.image_version"
 BACKUP_ROOT="${BENCH_DIR}/backups"
 CURRENT_VERSION="${ERPNEXT_IMAGE_VERSION:-unknown}"
-KEEP_BACKUPS="${MIGRATION_BACKUP_KEEP:-5}"
+KEEP_BACKUPS="${MIGRATION_BACKUP_KEEP:-2}"
 
 case "$KEEP_BACKUPS" in
-    ''|*[!0-9]*) KEEP_BACKUPS=5 ;;
+    ''|*[!0-9]*) KEEP_BACKUPS=2 ;;
 esac
 if [ "$KEEP_BACKUPS" -lt 1 ]; then
     KEEP_BACKUPS=1
