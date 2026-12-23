@@ -12,11 +12,7 @@
     "branch": "main"
   },
   {
-    "url": "https://gitee.com/yuzelin/erpnext_chinese.git",
+    "url": "https://gitee.com/yuzelin/erpnext_china.git",
     "branch": "master"
-  },
-  {
-    "url": "https://gitee.com/yuzelin/erpnext_oob.git",
-    "branch": "version-15"
   }
 ]
