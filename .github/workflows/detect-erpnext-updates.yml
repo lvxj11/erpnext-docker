@@ -22,8 +22,8 @@ jobs:
 
       - name: Check for version updates
         run: |
-          # 获取所有发行版列表（只执行一次）
-          curl -sS -f -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/frappe/erpnext/releases > releases.json
+          # 获取所有发行版列表（只执行一次，per_page=100 避免默认 30 条漏掉某个版本线）
+          curl -sS -f -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/frappe/erpnext/releases?per_page=100" > releases.json
           
           # 定义需要监控的版本
           VERSIONS=("15 build_erpnext_v15" "16 build_erpnext_v16")
