@@ -180,8 +180,11 @@ RUN export APP_INSTALL_ARGS="" \
     && bench config http_timeout 6000 \
     && bench config serve_default_site on \
     && bench use site1.local \
+    # erpnext_china 1.0.37 的 Desktop Icon 在 v16 下需跳过 Workspace Sidebar 链接校验
+    && sed -i 's/insert(ignore_permissions=True, ignore_if_duplicate=True)/insert(ignore_permissions=True, ignore_if_duplicate=True, ignore_links=True)/' apps/erpnext_china/erpnext_china/desktop_icons.py \
     && bench --site site1.local install-app erpnext \
     && bench --site site1.local install-app hrms \
+    && bench --site site1.local install-app erpnext_china \
     && find apps -mindepth 1 -name ".git" -prune -exec rm -rf {} + \
     && find . -name "*.pyc" -delete \
     && find . -name "__pycache__" -prune -exec rm -rf {} + \
