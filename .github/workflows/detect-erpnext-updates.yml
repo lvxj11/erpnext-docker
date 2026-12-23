@@ -2,9 +2,9 @@ name: Detect ERPNext Version Updates
 
 on:
   # 定期检查官方仓库的新版本（每天执行一次）
-  # UTC 22:17 = 北京时间 06:17，避开整点调度高峰，降低延迟或被跳过队列的概率
+  # UTC 04:37 = 北京时间 12:37，避开北美/欧洲工作时段和整点调度高峰
   schedule:
-    - cron: '17 22 * * *'
+    - cron: '37 4 * * *'
   # 保留手动执行能力
   workflow_dispatch:
 
