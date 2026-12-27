@@ -32,7 +32,8 @@
 - `latest` 固定为 15.94.1 后停止更新；后续 15、16 版本线分别使用 `v15`、`v16` 标签。
 - 从 15.95.0 版本及 v16 版本开始，**不再修改 `apt`、`pip`、`npm`、`yarn` 安装源为国内源**。
 - `v15`：从 `v15.129.3` 之后的下一次构建起，使用 `erpnext_china` 替换原有的 `erpnext_chinese` 与 `erpnext_oob`。
-- `v16`：从 `v16.64.0` 之后的下一次构建起，新增 `erpnext_china`；针对其 1.0.37 版本在 Frappe v16 下的 Desktop Icon 链接校验兼容问题，镜像构建时自动添加兼容补丁。
+- `v16`：从 `v16.64.0` 之后的下一次构建起，新增 `erpnext_china`；针对其 1.0.37～1.0.39 在 Frappe v16 下的 Desktop Icon 链接校验兼容问题，镜像构建时自动添加 `ignore_links=True` 兼容补丁，并在构建阶段校验补丁确实生效，上游若变化导致补丁未命中会使构建直接失败。
+- 容器运行配置完善：支持升级版本变化时的迁移前备份与自动迁移、独立备份卷、进程日志统一输出到容器 stdout/stderr、4GB 内存档的 MariaDB/Redis 保守调优、默认 `Asia/Shanghai` 时区、健康检查覆盖数据库/Redis/Supervisor 状态，以及可按任意外部域名访问。
 - 说明：Docker Hub 上目前已有的 `v15.129.3`、`v16.64.0` 镜像仍为旧应用组合，新的应用组合将在下一次自动构建并推送后生效。
 
 ## 使用方法
@@ -83,6 +84,11 @@ ERPNEXT_DOMAIN=erp.example.com docker compose up -d
 - 容量规划：每份备份约等于“数据库体积 + public/private 文件体积”，建议为备份目录预留至少 `单份备份大小 × (保留份数 + 1)` 的空间，并监控磁盘使用；例如站点数据 2GB、保留 2 份时，备份目录建议预留 6GB 以上。
 - 本镜像不包含定时自动备份；除升级迁移前的自动备份外，长期备份请自行通过 `bench backup` 配合宿主机定时任务或独立备份方案完成。
 - 容器内站点固定为 `site1.local`，Nginx 不再限制外部访问域名/Host，可直接用服务器 IP 或任意自定义域名访问；如需求同时承载多个不同站点，仍需额外配置。
+- 当前自动迁移仅在镜像版本标记（`ERPNEXT_IMAGE_VERSION`，对应 ERPNext 发布版本标签）变化时触发；如果重新构建镜像时 ERPNext 版本号未变、仅其他应用分支代码更新，不会自动触发迁移，需要手动执行：
+  ```bash
+  docker exec -it ERPNext su -s /bin/bash frappe -c \
+    'cd /home/frappe/frappe-bench && bench --site site1.local migrate && bench build'
+  ```
 
 ## 正式使用前的安全设置
 
@@ -144,4 +150,7 @@ su -s /bin/bash frappe -c "cd /home/frappe/frappe-bench && bench --site site1.lo
 - 挂载以上数据卷的目的是为了数据持久化和升级可回退，建议全部使用 Docker 命名卷挂载。
 - 镜像内置健康检查（HTTP 访问、MariaDB/Redis 可用性及 Supervisor 进程状态），可通过 `docker ps` 查看容器健康状态。
 - 内置 Redis 缓存上限为 `1GB`，队列 Redis 上限为 `512MB`（不持久化、不淘汰，队列满时拒绝新任务以避免无感丢任务）；适用于演示、测试及 4GB 内存档的小规模部署，较高负载建议使用独立 Redis 或官方镜像的分层部署方式。
+- MariaDB 按 4GB 内存档做了保守调优：`innodb_buffer_pool_size=1G`、`innodb_buffer_pool_instances=1`、`max_connections=100`、`tmp_table_size` / `max_heap_table_size=64M`、`wait_timeout=300`，并开启慢查询日志（阈值 2 秒）。
+- 容器默认时区为 `Asia/Shanghai`（构建参数 `TZ` 可覆盖）。
+- 进程日志：MariaDB、Nginx、Frappe Web/Worker/Scheduler/Socket.IO 的控制台日志统一输出到容器 stdout/stderr，可通过 `docker logs` 查看；Frappe 应用自身日志文件位于 `/home/frappe/frappe-bench/logs` 卷。
 - 构建文件见：<https://github.com/lvxj11/erpnext-docker>
