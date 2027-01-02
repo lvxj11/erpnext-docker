@@ -30,4 +30,7 @@ docker run -d --name erpnext -p 80:80 lvxj11/erpnext:v15
 - `.github/workflows/detect-erpnext-updates.yml`：每天检测 frappe/erpnext 的新 release，通过 `repository_dispatch` 触发对应版本构建。
 - `.github/workflows/docker-erpnext-v15-automatic.yml` / `docker-erpnext-v16-automatic.yml`：构建并推送镜像到 Docker Hub。
 
-自动推送需要在新仓库的 Actions Secrets 中配置 `DOCKER_HUB_USERNAME`、`DOCKER_HUB_TOKEN`。
+自动推送需要在仓库的 Actions Secrets 中配置：
+
+- `DOCKER_HUB_USERNAME`、`DOCKER_HUB_TOKEN`：用于登录 Docker Hub 并推送镜像。
+- `GITEE_TOKEN`：Gitee 私人令牌，权限至少勾选 `projects`，用于构建时克隆 `erpnext_china`（GitHub Actions 运行环境无法匿名访问 Gitee）；令牌通过 BuildKit secret 传入，不会写入镜像。
