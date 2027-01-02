@@ -33,4 +33,4 @@ docker run -d --name erpnext -p 80:80 lvxj11/erpnext:v15
 自动推送需要在仓库的 Actions Secrets 中配置：
 
 - `DOCKER_HUB_USERNAME`、`DOCKER_HUB_TOKEN`：用于登录 Docker Hub 并推送镜像。
-- `GITEE_TOKEN`：Gitee 私人令牌，权限至少勾选 `projects`，用于构建时克隆 `erpnext_china`（GitHub Actions 运行环境无法匿名访问 Gitee）；令牌通过 BuildKit secret 传入，不会写入镜像。
+- `GITEE_TOKEN`：Gitee 私人令牌，用于构建时克隆 `erpnext_china`（GitHub Actions 运行环境无法匿名访问 Gitee）；令牌通过 BuildKit secret 传入，不会写入镜像。
