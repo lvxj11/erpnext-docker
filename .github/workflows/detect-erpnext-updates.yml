@@ -8,48 +8,79 @@ on:
   # 保留手动执行能力
   workflow_dispatch:
 
+concurrency:
+  group: detect-erpnext-updates
+  cancel-in-progress: false
+
 jobs:
   detect-updates:
     runs-on: ubuntu-latest
     steps:
-      - name: Cache version information
-        uses: actions/cache@v5
-        with:
-          path: .version_cache_*
-          key: erpnext-version-cache-${{ github.run_id }}
-          restore-keys: |
-            erpnext-version-cache-
-
-      - name: Check for version updates
+      - name: Check published tags and dispatch builds
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
+
           # 获取所有发行版列表（只执行一次，per_page=100 避免默认 30 条漏掉某个版本线）
-          curl -sS -f -H "Accept: application/vnd.github+json" -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/frappe/erpnext/releases?per_page=100" > releases.json
-          
-          # 定义需要监控的版本
-          VERSIONS=("15 build_erpnext_v15" "16 build_erpnext_v16")
-          
+          curl -fsS -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://api.github.com/repos/frappe/erpnext/releases?per_page=100" > releases.json
+
+          # 格式：版本线 事件类型 构建工作流文件
+          VERSIONS=(
+            "15 build_erpnext_v15 docker-erpnext-v15-automatic.yml"
+            "16 build_erpnext_v16 docker-erpnext-v16-automatic.yml"
+          )
+
           for version_info in "${VERSIONS[@]}"; do
-            IFS=' ' read -r VERSION EVENT_TYPE <<< "$version_info"
-            
+            read -r VERSION EVENT_TYPE WORKFLOW <<< "$version_info"
+
             # 从文件中读取数据进行 jq 解析，避免变量传递问题
             LATEST_RELEASE=$(jq -r --arg version "$VERSION" '.[] | select(.tag_name | test("^v?" + $version + "\\.")) | .tag_name' releases.json | sort -V -r | head -1)
-            
-            # 读取缓存的版本号
-            CACHED_VERSION=$(cat .version_cache_$VERSION 2>/dev/null || echo "")
-            
-            # 比较版本
-            if [ "$LATEST_RELEASE" != "$CACHED_VERSION" ] && [ -n "$LATEST_RELEASE" ]; then
-              echo "发现新版本: $LATEST_RELEASE (旧版本: $CACHED_VERSION)"
-              
-              # 触发构建工作流
-              curl -X POST "https://api.github.com/repos/${{ github.repository }}/dispatches" \
-                -H "Accept: application/vnd.github.v3+json" \
-                -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-                -d "{\"event_type\": \"$EVENT_TYPE\", \"client_payload\": {\"version\": \"$LATEST_RELEASE\"}}"
-              
-              # 更新缓存
-              echo "$LATEST_RELEASE" > .version_cache_$VERSION
-            else
-              echo "版本未更新: $LATEST_RELEASE"
+
+            if [ -z "$LATEST_RELEASE" ]; then
+              echo "v${VERSION} 未找到可用版本，跳过"
+              continue
             fi
+
+            # 以对应版本镜像标签是否存在作为是否已成功构建的依据
+            if ! STATUS=$(curl -sS -o /dev/null -w '%{http_code}' \
+              --retry 3 --retry-delay 5 \
+              "https://hub.docker.com/v2/repositories/lvxj11/erpnext/tags/${LATEST_RELEASE}"); then
+              echo "v${VERSION} 查询 Docker Hub 失败: ${LATEST_RELEASE}" >&2
+              exit 1
+            fi
+
+            case "$STATUS" in
+              200)
+                echo "v${VERSION} ${LATEST_RELEASE} 已发布，跳过"
+                continue
+                ;;
+              404)
+                ;;
+              *)
+                echo "v${VERSION} Docker Hub 查询返回异常 HTTP ${STATUS}: ${LATEST_RELEASE}" >&2
+                exit 1
+                ;;
+            esac
+
+            # 同一版本线已有构建运行或排队时，不重复触发
+            ACTIVE_RUNS=$(curl -fsS \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW}/runs?per_page=10" \
+              | jq '[.workflow_runs[] | select(.status != "completed")] | length')
+
+            if [ "$ACTIVE_RUNS" -gt 0 ]; then
+              echo "v${VERSION} 已有 ${ACTIVE_RUNS} 个构建运行中或排队中，跳过触发"
+              continue
+            fi
+
+            echo "v${VERSION} ${LATEST_RELEASE} 尚未发布，触发构建"
+            curl -fsS -o /dev/null -X POST \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" \
+              -H "Accept: application/vnd.github.v3+json" \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -d "{\"event_type\":\"${EVENT_TYPE}\",\"client_payload\":{\"version\":\"${LATEST_RELEASE}\"}}"
           done

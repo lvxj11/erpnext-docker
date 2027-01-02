@@ -7,6 +7,10 @@ on:
   repository_dispatch:
     types: [build_erpnext_v16]  # 事件类型，对应检测工作流中的配置
 
+concurrency:
+  group: build-erpnext-v16
+  cancel-in-progress: false
+
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
