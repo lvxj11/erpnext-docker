@@ -64,4 +64,6 @@ jobs:
         build-args: |
           APPS_JSON_BASE64=${{ steps.get_version.outputs.APPS_JSON_BASE64 }}
           VERSION=${{ steps.get_version.outputs.VERSION }}
+        secrets: |
+          gitee_credentials=https://oauth2:${{ secrets.GITEE_TOKEN }}@gitee.com
         target: erpnext_aio

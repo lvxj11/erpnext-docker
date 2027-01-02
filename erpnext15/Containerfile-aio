@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 ARG PYTHON_VERSION=3.11
 ARG DEBIAN_BASE=bookworm
 ARG VERSION=unknown
@@ -127,7 +128,11 @@ USER frappe
 
 ARG FRAPPE_BRANCH=version-15
 ARG FRAPPE_PATH=https://github.com/frappe/frappe
-RUN export APP_INSTALL_ARGS="" \
+RUN --mount=type=secret,id=gitee_credentials,uid=1000,gid=1000 \
+    if [ -s /run/secrets/gitee_credentials ]; then \
+        git config --global credential.helper "store --file=/run/secrets/gitee_credentials"; \
+    fi \
+    && export APP_INSTALL_ARGS="" \
     && if [ -n "${APPS_JSON_BASE64}" ]; then \
         export APP_INSTALL_ARGS="--apps_path=/opt/frappe/apps.json"; \
         fi \
